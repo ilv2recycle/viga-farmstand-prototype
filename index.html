@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VIGA Farmstand Map — Interactive Prototype</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;700;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          cream: '#FAF6EC',
+          moss: '#3E5232',
+          mossLight: '#6C8159',
+          carrot: '#D97B3C',
+          berry: '#8B2D3F',
+          wheat: '#E8D7A8'
+        },
+        fontFamily: {
+          display: ['Fraunces', 'Georgia', 'serif'],
+          body: ['Inter', 'system-ui', 'sans-serif']
+        }
+      }
+    }
+  }
+</script>
+<style>
+  html, body { background: #FAF6EC; font-family: 'Inter', system-ui, sans-serif; }
+  .leaflet-container { font-family: inherit; background: #E8E4D6; }
+  .farm-pin {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 3px solid white; box-shadow: 0 2px 8px rgba(0,0,0,.35);
+    display:flex; align-items:center; justify-content:center;
+    color:white; font-weight:700; font-size:12px;
+    position: relative;
+  }
+  .farm-pin .stock-dot {
+    position: absolute; top: -3px; right: -3px;
+    width: 12px; height: 12px; border-radius: 50%;
+    border: 2px solid white;
+  }
+  .pin-seasonal { background: #0288D1; }
+  .pin-yearround { background: #558B2F; }
+  .pin-market { background: #7B1FA2; }
+  .pin-appointment { background: #E65100; }
+  .pin-flower { background: #E91E63; }
+  .dot-stocked { background: #4CAF50; }
+  .dot-low { background: #FF9800; }
+  .dot-empty { background: #9E9E9E; }
+  .tab-active { border-color: #D97B3C !important; color: #3E5232 !important; }
+  .fade-in { animation: fade .25s ease-out; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .farm-photo { background-size: cover; background-position: center; position: relative; }
+  .farm-photo::after {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(180deg, transparent 40%, rgba(0,0,0,.4) 100%);
+  }
+  .cat-pill { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .cat-seasonal { background: #E1F5FE; color: #01579B; }
+  .cat-yearround { background: #E8F5E9; color: #2E7D32; }
+  .cat-market { background: #F3E5F5; color: #6A1B9A; }
+  .cat-appointment { background: #FFF3E0; color: #E65100; }
+  .cat-flower { background: #FCE4EC; color: #AD1457; }
+</style>
+</head>
+<body class="text-gray-800">
+
+<!-- Prototype banner -->
+<div class="bg-berry text-white text-center text-xs py-1.5 tracking-widest uppercase">
+  Concept Prototype · Prepared for VIGA by Monique Mason · Real farm data from vigavashon.org
+</div>
+
+<!-- Header -->
+<header class="bg-white border-b border-moss/15 sticky top-0 z-[600]">
+  <div class="max-w-7xl mx-auto px-5 py-3 flex items-center justify-between">
+    <div>
+      <div class="text-[10px] uppercase tracking-[0.25em] text-mossLight font-semibold">Vashon Island Growers Association</div>
+      <h1 class="font-display text-2xl font-black text-moss leading-tight">Farmstand Map</h1>
+    </div>
+    <div class="flex items-center gap-3">
+      <div class="hidden md:flex items-center gap-2 text-xs text-gray-500">
+        <span>Spend your</span>
+        <span class="bg-carrot text-white text-[10px] font-bold px-2 py-1 rounded tracking-wider">VIGA BUCKS</span>
+      </div>
+      <button class="text-xs font-semibold text-moss border border-moss/25 rounded-full px-3 py-1.5 hover:bg-moss/5">Sign in</button>
+    </div>
+  </div>
+  <nav class="max-w-7xl mx-auto px-5 border-t border-moss/10">
+    <div class="flex gap-1 overflow-x-auto">
+      <button data-tab="map" class="tab whitespace-nowrap px-4 py-3 border-b-2 border-carrot text-moss font-semibold text-sm">Map</button>
+      <button data-tab="feed" class="tab whitespace-nowrap px-4 py-3 border-b-2 border-transparent text-gray-500 font-semibold text-sm hover:text-moss">Fresh Feed</button>
+      <button data-tab="route" class="tab whitespace-nowrap px-4 py-3 border-b-2 border-transparent text-gray-500 font-semibold text-sm hover:text-moss">Build My Route</button>
+      <button data-tab="following" class="tab whitespace-nowrap px-4 py-3 border-b-2 border-transparent text-gray-500 font-semibold text-sm hover:text-moss">Following (<span id="follow-count">0</span>)</button>
+      <button data-tab="farmer" class="tab whitespace-nowrap px-4 py-3 border-b-2 border-transparent text-gray-500 font-semibold text-sm hover:text-moss">Farmer View</button>
+    </div>
+  </nav>
+</header>
+
+<main class="max-w-7xl mx-auto">
+
+<!-- MAP TAB -->
+<section data-pane="map" class="grid md:grid-cols-[1fr_400px] gap-0 h-[calc(100vh-136px)] min-h-[600px]">
+  <div class="relative">
+    <!-- Filter chips -->
+    <div class="absolute top-3 left-3 right-3 z-[500] flex gap-2 flex-wrap">
+      <label class="bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-xs font-semibold text-moss shadow-sm border border-moss/10 flex items-center gap-2 cursor-pointer">
+        <input type="checkbox" id="filter-stocked" class="accent-moss"> Fresh today
+      </label>
+      <label class="bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-xs font-semibold text-moss shadow-sm border border-moss/10 flex items-center gap-2 cursor-pointer">
+        <input type="checkbox" id="filter-viga" class="accent-carrot"> VIGA Bucks
+      </label>
+      <div class="w-full h-0 md:h-auto md:w-auto md:flex-1"></div>
+      <div class="flex gap-1 bg-white/95 backdrop-blur rounded-full p-1 shadow-sm border border-moss/10">
+        <button data-cat="all" class="cat-filter px-3 py-1 rounded-full text-[11px] font-semibold bg-moss text-white">All</button>
+        <button data-cat="seasonal" class="cat-filter px-3 py-1 rounded-full text-[11px] font-semibold text-gray-600 hover:text-moss">Seasonal</button>
+        <button data-cat="yearround" class="cat-filter px-3 py-1 rounded-full text-[11px] font-semibold text-gray-600 hover:text-moss">Year-round</button>
+        <button data-cat="flower" class="cat-filter px-3 py-1 rounded-full text-[11px] font-semibold text-gray-600 hover:text-moss">Flowers</button>
+        <button data-cat="market" class="cat-filter px-3 py-1 rounded-full text-[11px] font-semibold text-gray-600 hover:text-moss">Market</button>
+      </div>
+    </div>
+    <!-- Legend -->
+    <div class="absolute bottom-3 left-3 z-[500] bg-white/95 backdrop-blur px-3 py-2 rounded-lg text-[10px] text-gray-600 shadow-sm border border-moss/10 leading-tight">
+      <div class="font-bold uppercase tracking-wider text-mossLight mb-1">Stock (dot)</div>
+      <div class="flex gap-3">
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-green-500"></span>Fresh</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-orange-500"></span>Low</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-gray-400"></span>Empty</span>
+      </div>
+    </div>
+    <div id="map" class="h-full"></div>
+  </div>
+  <aside id="detail-panel" class="bg-white border-l border-moss/10 overflow-y-auto">
+    <div class="p-6 text-center fade-in">
+      <div class="w-16 h-16 mx-auto mb-4 rounded-full bg-moss/10 flex items-center justify-center">
+        <svg class="w-8 h-8 text-moss" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/><circle cx="12" cy="9" r="2.5"/></svg>
+      </div>
+      <h3 class="font-display text-lg font-bold text-moss mb-1">34 farms on the island</h3>
+      <p class="text-sm text-gray-500">Tap any pin to see today's stand.</p>
+      <div class="mt-6 text-left text-xs text-gray-500 bg-cream rounded-lg p-4">
+        <div class="font-semibold text-moss uppercase tracking-wider mb-2 text-[10px]">What's new here</div>
+        <ul class="space-y-1.5">
+          <li>• Real-time stock status (the green/orange/gray dot)</li>
+          <li>• Farmer photo uploads + "just stocked" alerts</li>
+          <li>• Follow farms for push notifications</li>
+          <li>• Build a day-trip route mixing farms + landmarks</li>
+          <li>• Ferry-day promotion tie-in for mainland visitors</li>
+        </ul>
+      </div>
+    </div>
+  </aside>
+</section>
+
+<!-- FEED TAB -->
+<section data-pane="feed" class="hidden p-6">
+  <div class="max-w-2xl mx-auto">
+    <h2 class="font-display text-3xl font-black text-moss mb-1">Fresh Today</h2>
+    <p class="text-sm text-gray-600 mb-6">Live updates from farmstands across Vashon. Follow a farm to get these as push alerts.</p>
+    <div id="feed-list" class="space-y-3"></div>
+  </div>
+</section>
+
+<!-- ROUTE TAB -->
+<section data-pane="route" class="hidden p-6">
+  <div class="max-w-5xl mx-auto">
+    <h2 class="font-display text-3xl font-black text-moss mb-1">Build Your Vashon Day</h2>
+    <p class="text-sm text-gray-600 max-w-2xl mb-6">Stitch farmstands with island landmarks — the Troll, Point Robinson Lighthouse, a beach — for day-trippers off the ferry from Seattle or Tacoma.</p>
+    <div class="grid md:grid-cols-2 gap-6">
+      <div>
+        <h3 class="font-semibold text-moss mb-3 text-xs uppercase tracking-widest">Add to route</h3>
+        <div id="route-options"></div>
+      </div>
+      <div class="md:sticky md:top-32 self-start">
+        <h3 class="font-semibold text-moss mb-3 text-xs uppercase tracking-widest">Your day</h3>
+        <ol id="route-list" class="space-y-3 bg-white rounded-xl border border-moss/10 p-5 min-h-[240px]"></ol>
+        <div class="mt-4 flex items-center justify-between text-xs text-gray-600">
+          <span><span id="route-stops" class="font-semibold text-moss">0 stops</span> · approx <span id="route-time" class="font-semibold text-moss">0 min</span></span>
+          <button class="bg-moss text-white px-4 py-2 rounded-full font-semibold hover:bg-moss/90 text-xs">Share route</button>
+        </div>
+        <div class="mt-4 text-[11px] text-gray-500 bg-wheat/30 rounded-lg p-3 border border-carrot/15">
+          <strong class="text-carrot">Ferry tip:</strong> show this route at Fauntleroy or Point Defiance for "Farm Day" walk-on fare promotion (concept).
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FOLLOWING TAB -->
+<section data-pane="following" class="hidden p-6">
+  <div class="max-w-4xl mx-auto">
+    <h2 class="font-display text-3xl font-black text-moss mb-1">Farms You Follow</h2>
+    <p class="text-sm text-gray-600 mb-6">Get a push alert the moment a farm stocks eggs, berries, or today's bake.</p>
+    <div id="following-list" class="grid md:grid-cols-2 gap-4"></div>
+  </div>
+</section>
+
+<!-- FARMER VIEW TAB -->
+<section data-pane="farmer" class="hidden p-6">
+  <div class="max-w-2xl mx-auto">
+    <div class="text-[10px] uppercase tracking-[0.25em] text-mossLight font-semibold mb-1">Farmer Dashboard</div>
+    <h2 class="font-display text-3xl font-black text-moss mb-1">Forest Garden Farm</h2>
+    <p class="text-sm text-gray-600 mb-6">Snap a photo when you set out fresh stock. Your 148 followers get a push alert instantly.</p>
+
+    <div class="bg-white rounded-xl border border-moss/10 p-5 shadow-sm mb-5">
+      <div class="flex items-center gap-3 mb-4">
+        <button class="flex-1 border-2 border-dashed border-moss/30 rounded-lg py-6 text-moss font-semibold text-sm hover:bg-moss/5 flex flex-col items-center gap-2">
+          <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          Snap a photo of the stand
+        </button>
+      </div>
+      <div class="text-xs uppercase tracking-widest text-mossLight font-semibold mb-2">What's on the stand today</div>
+      <div class="space-y-2" id="farmer-inventory">
+        <div class="flex items-center gap-3 bg-cream rounded-lg px-3 py-2">
+          <input class="flex-1 bg-transparent text-sm font-medium outline-none" value="Lettuce mix & butter lettuce">
+          <input class="w-20 bg-transparent text-xs text-right outline-none" value="$5">
+          <input class="w-16 bg-transparent text-xs text-gray-500 text-right outline-none" value="lots">
+          <button class="text-gray-400 hover:text-berry text-lg">×</button>
+        </div>
+        <div class="flex items-center gap-3 bg-cream rounded-lg px-3 py-2">
+          <input class="flex-1 bg-transparent text-sm font-medium outline-none" value="Raspberries">
+          <input class="w-20 bg-transparent text-xs text-right outline-none" value="$7/pint">
+          <input class="w-16 bg-transparent text-xs text-gray-500 text-right outline-none" value="8 pints">
+          <button class="text-gray-400 hover:text-berry text-lg">×</button>
+        </div>
+        <div class="flex items-center gap-3 bg-cream rounded-lg px-3 py-2">
+          <input class="flex-1 bg-transparent text-sm font-medium outline-none" value="Garlic scapes">
+          <input class="w-20 bg-transparent text-xs text-right outline-none" value="$4/bu">
+          <input class="w-16 bg-transparent text-xs text-gray-500 text-right outline-none" value="plenty">
+          <button class="text-gray-400 hover:text-berry text-lg">×</button>
+        </div>
+        <button class="w-full text-left text-xs text-moss font-semibold px-3 py-2 hover:bg-moss/5 rounded-lg">+ Add item</button>
+      </div>
+      <div class="mt-4 pt-4 border-t border-moss/10">
+        <label class="text-xs font-semibold text-moss mb-1 block">Optional message to followers</label>
+        <textarea rows="2" class="w-full bg-cream rounded-lg p-3 text-sm outline-none border border-transparent focus:border-moss/30" placeholder="Fernhorn Bakery bread arrives at 11 — come early!"></textarea>
+      </div>
+      <button class="mt-4 w-full bg-moss text-white font-semibold py-3 rounded-lg hover:bg-moss/90 text-sm">Publish update · alert 148 followers</button>
+    </div>
+
+    <div class="grid grid-cols-3 gap-3">
+      <div class="bg-white rounded-xl border border-moss/10 p-4 text-center">
+        <div class="font-display text-2xl font-black text-moss">148</div>
+        <div class="text-[10px] uppercase tracking-widest text-mossLight font-semibold">Followers</div>
+      </div>
+      <div class="bg-white rounded-xl border border-moss/10 p-4 text-center">
+        <div class="font-display text-2xl font-black text-carrot">$342</div>
+        <div class="text-[10px] uppercase tracking-widest text-mossLight font-semibold">VIGA Bucks / wk</div>
+      </div>
+      <div class="bg-white rounded-xl border border-moss/10 p-4 text-center">
+        <div class="font-display text-2xl font-black text-moss">23</div>
+        <div class="text-[10px] uppercase tracking-widest text-mossLight font-semibold">Stand views today</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- Toast -->
+<div id="toast" class="hidden fixed bottom-5 right-5 bg-moss text-white px-4 py-3 rounded-lg shadow-lg text-sm z-[1000] fade-in"></div>
+
+<script>
+  // --- REAL VIGA FARM DATA (pulled from vigavashon.org Google My Maps, Jul 2025) ---
+  const farms = [
+    { id: 1, name: 'Vashon Island Farmers Market', lat: 47.4480526, lng: -122.4607191,
+      category: 'market', status: 'stocked', stockedAt: 'Every Saturday', vigaBucks: true,
+      blurb: 'Saturday market downtown — May through October.',
+      hours: 'Sat 10a–2p · May–Oct', website: 'vigavashon.org/market',
+      photo: 'linear-gradient(135deg, #7B1FA2 0%, #D97B3C 60%, #E8D7A8 100%)',
+      inventory: [{ item: 'Full market · 20+ VIGA member vendors', price: '', qty: '' }] },
+
+    { id: 2, name: '3 Brothers Outpost', lat: 47.467633, lng: -122.454805,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Recently updated', vigaBucks: true,
+      blurb: 'Sarah Herridge · 15324 Vermontville Rd SW',
+      hours: 'Self-serve', instagram: '@3_brothers_outpost',
+      photo: 'linear-gradient(135deg, #0288D1 0%, #6C8159 100%)',
+      inventory: [{ item: 'Eggs', price: '', qty: 'in' }] },
+
+    { id: 3, name: "Aeggy's", lat: 47.4072021, lng: -122.5095564,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '13609 SW 220th St · McCoy family · veg, fruit, flowers, eggs',
+      hours: 'Eggs stocked Tue & Sat 11a', website: 'aeggys.com', instagram: '@aeggysfarm',
+      photo: 'linear-gradient(135deg, #E8D7A8 0%, #D97B3C 60%, #3E5232 100%)',
+      inventory: [
+        { item: 'Raspberries', price: '', qty: 'in' },
+        { item: 'Salad greens (Island Leafy)', price: '', qty: 'in' },
+        { item: 'Eggs', price: '', qty: 'Tue/Sat 11a' },
+        { item: 'Zucchini & cucumbers', price: '', qty: 'in' },
+        { item: 'Pickled jalapeños, jam, popsicles', price: '', qty: 'in' }
+      ] },
+
+    { id: 4, name: 'Alta Rosa Farm', lat: 47.379374, lng: -122.500395,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: 'Laure Jansen · 12917 SW 248th St',
+      hours: '9a–dusk', instagram: '@altarosafarm',
+      photo: 'linear-gradient(135deg, #8B2D3F 0%, #6C8159 60%, #E8D7A8 100%)',
+      inventory: [
+        { item: 'Silvan berries', price: '', qty: 'in' },
+        { item: 'Salad mix', price: '', qty: 'in' },
+        { item: 'Eggs', price: '', qty: 'in' }
+      ] },
+
+    { id: 5, name: "Banana's Barn", lat: 47.3826072, lng: -122.4989383,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: 'Bonny Olney · 12800 SW 248th St',
+      hours: 'Sat & Sun',
+      photo: 'linear-gradient(135deg, #E8D7A8 0%, #D97B3C 50%, #6C8159 100%)',
+      inventory: [
+        { item: 'Fresh washed greens', price: '', qty: 'in' },
+        { item: 'Eggs', price: '', qty: 'in' },
+        { item: 'Market bags & mugs', price: '', qty: 'in' }
+      ] },
+
+    { id: 6, name: 'Breathing Meadows Farm', lat: 47.476895, lng: -122.464954,
+      category: 'appointment', status: 'stocked', stockedAt: 'By appointment', vigaBucks: false,
+      blurb: 'Eva · organic heirloom herbs, berries, roots — learning space for herb medicine',
+      hours: 'By appointment only',
+      photo: 'linear-gradient(135deg, #6C8159 0%, #3E5232 100%)',
+      inventory: [{ item: 'Herbs, berries, roots, vegetables', price: '', qty: 'seasonal' }] },
+
+    { id: 7, name: 'Farmstad', lat: 47.4740058, lng: -122.489685,
+      category: 'seasonal', status: 'empty', stockedAt: 'Opening soon', vigaBucks: true,
+      blurb: '12108 SW 148th St · near Westside & 148th',
+      hours: 'Opening soon', website: 'farmstad.com', instagram: '@farmstadvashon',
+      photo: 'linear-gradient(135deg, #9E9E9E 0%, #6C8159 100%)',
+      inventory: [] },
+
+    { id: 8, name: 'Flora Hill Farm', lat: 47.3880257, lng: -122.3945642,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Apr 2', vigaBucks: false,
+      blurb: '5031 SW Point Robinson Rd · Lindsay Foster',
+      hours: 'Self-serve · daily', instagram: '@florahillfarm',
+      photo: 'linear-gradient(135deg, #D97B3C 0%, #E8D7A8 60%, #8B2D3F 100%)',
+      inventory: [
+        { item: 'Artisan popsicles & ice cream bars', price: '', qty: 'in' },
+        { item: 'Natural soda', price: '', qty: 'in' },
+        { item: 'Drinking shrub & syrup', price: '', qty: 'in' }
+      ] },
+
+    { id: 9, name: 'Forest Garden Farm', lat: 47.47943, lng: -122.468497,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '10515 SW 140th St · Lisa & Chris Hasselman · WSDA + Real Organic Certified',
+      hours: 'Hosts Fernhorn Bakery, Lin\'s Vegan Soap, Refill Vashon', website: 'forestgardenfarm.earth',
+      photo: 'linear-gradient(135deg, #3E5232 0%, #6C8159 60%, #E8D7A8 100%)',
+      inventory: [
+        { item: 'Lettuce mix & butter lettuce', price: '', qty: 'in' },
+        { item: 'Carrots, salad turnips, beets', price: '', qty: 'in' },
+        { item: 'Spinach, arugula, kale', price: '', qty: 'in' },
+        { item: 'Raspberries & goumi berries', price: '', qty: 'in' },
+        { item: 'Cukes, summer squash, snap peas', price: '', qty: 'in' },
+        { item: 'Garlic scapes, basil, dill', price: '', qty: 'in' }
+      ] },
+
+    { id: 10, name: 'Fruits Des Vignes', lat: 47.4206074, lng: -122.4758674,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '20430 111th Ave SW · Self-checkout kiosk (Apple Pay, Google Pay, Cards, VIGA Bucks)',
+      hours: 'Mid-March through November',
+      photo: 'linear-gradient(135deg, #D97B3C 0%, #E8D7A8 60%, #3E5232 100%)',
+      inventory: [
+        { item: 'Spring mix, kale, chard', price: '', qty: 'in' },
+        { item: 'Eggs & orchard honey', price: '', qty: 'in' },
+        { item: 'Raspberries & rhubarb', price: '', qty: 'in' },
+        { item: 'Living basil', price: '', qty: 'in' },
+        { item: 'Veg / herb / flower starts', price: '', qty: '120+ varieties' }
+      ] },
+
+    { id: 11, name: 'Holmestead Farms', lat: 47.3979643, lng: -122.4737577,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '23013 107th Ave SW · Amy & Toby Holmes',
+      hours: 'Fri–Sun', website: 'holmesteadfarms.org', instagram: '@holmesteadfarms',
+      photo: 'linear-gradient(135deg, #8B2D3F 0%, #D97B3C 60%, #E8D7A8 100%)',
+      inventory: [
+        { item: 'Bread', price: '', qty: 'in' },
+        { item: 'Jam', price: '', qty: 'in' },
+        { item: 'Lamb', price: '', qty: 'in' }
+      ] },
+
+    { id: 12, name: 'La Biondo Farm & Kitchen', lat: 47.4198892, lng: -122.4760162,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '20602 111th Ave SW · Karen Biondo · hosts Matsuda Farm greens',
+      hours: 'Daylight hours · 7 days', website: 'labiondofarm.com',
+      photo: 'linear-gradient(135deg, #6C8159 0%, #E8D7A8 60%, #D97B3C 100%)',
+      inventory: [
+        { item: 'Spinach & salad', price: '', qty: 'in' },
+        { item: 'Matsuda Farm greens', price: '', qty: 'hosted here' }
+      ] },
+
+    { id: 13, name: 'Littlest Bird Farm', lat: 47.4648614, lng: -122.4800171,
+      category: 'yearround', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '15624 115th Ave SW · Kim Kambak & Dennis Kostelecky · biodynamic, near-closed-loop',
+      hours: 'Daily · dawn to dusk', website: 'littlestbirdfarm.net',
+      photo: 'linear-gradient(135deg, #3E5232 0%, #6C8159 60%, #E8D7A8 100%)',
+      inventory: [
+        { item: 'Strawberries & blueberries', price: '', qty: 'in' },
+        { item: 'Zucchini & summer squash', price: '', qty: 'in' },
+        { item: 'Basil, dill, parsley', price: '', qty: 'in' },
+        { item: 'Eggs', price: '', qty: 'in' },
+        { item: 'Pork & lamb', price: '', qty: 'in' }
+      ] },
+
+    { id: 14, name: 'Green Ears', lat: 47.4548815, lng: -122.4875283,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Apr 2', vigaBucks: true,
+      blurb: '11916 SW Cove Rd · Toby Liebowitz · hosts Rainy Day Bakes',
+      hours: 'Thu–Sun · 9a–dusk', website: 'greenearsgarden.com',
+      photo: 'linear-gradient(135deg, #E8D7A8 0%, #6C8159 60%, #3E5232 100%)',
+      inventory: [
+        { item: 'Flower bouquets & bunches', price: '', qty: 'in' },
+        { item: 'Parsley', price: '', qty: 'in' },
+        { item: 'Rainy Day Bakes (hosted)', price: '', qty: 'in' }
+      ] },
+
+    { id: 15, name: 'Matsuda Farm', lat: 47.431917, lng: -122.469837,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: 'Owned by Vashon-Maury Island Land Trust · produce sold at La Biondo Farm & Kitchen',
+      hours: 'Produce at La Biondo Farm & Kitchen',
+      photo: 'linear-gradient(135deg, #6C8159 0%, #3E5232 60%, #E8D7A8 100%)',
+      inventory: [
+        { item: 'Beets, cabbage, broccoli', price: '', qty: 'at La Biondo' },
+        { item: 'Green onions, radishes', price: '', qty: 'at La Biondo' },
+        { item: 'Salad mix, kale, butter lettuce', price: '', qty: 'at La Biondo' }
+      ] },
+
+    { id: 16, name: 'Narwhal Farm', lat: 47.4142905, lng: -122.4640364,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '10025 SW 212th St · Paul & Sarah Wahlen · features Glass on Vashon',
+      hours: 'Seasonal', instagram: '@narwhalfarm',
+      photo: 'linear-gradient(135deg, #D97B3C 0%, #3E5232 60%, #E8D7A8 100%)',
+      inventory: [
+        { item: 'Apples', price: '', qty: 'in' },
+        { item: 'Eggs', price: '', qty: 'in' },
+        { item: 'Applesauce', price: '', qty: 'in' },
+        { item: 'Farm swag', price: '', qty: 'in' }
+      ] },
+
+    { id: 17, name: 'Northbourne Farm', lat: 47.456557, lng: -122.448929,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Stocked daily', vigaBucks: true,
+      blurb: '16530 91st Ave SW · Peter Smutko & Emma Fuller · horse-powered farm',
+      hours: 'Stocked daily', website: 'northbourne.farm', instagram: '@northbournefarm',
+      photo: 'linear-gradient(135deg, #3E5232 0%, #D97B3C 60%, #E8D7A8 100%)',
+      inventory: [
+        { item: 'Seasonal produce', price: '', qty: 'daily' },
+        { item: 'Berries', price: '', qty: 'seasonal' }
+      ] },
+
+    { id: 18, name: 'Olive Farm Stand', lat: 47.383753, lng: -122.4372857,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Recently stocked', vigaBucks: true,
+      blurb: '24629 Dockton Rd SW · Anna Olive',
+      hours: 'Self-serve', instagram: '@olivefarmstand',
+      photo: 'linear-gradient(135deg, #8B2D3F 0%, #E8D7A8 60%, #6C8159 100%)',
+      inventory: [
+        { item: 'Flowers', price: '', qty: 'in' },
+        { item: 'Eggs', price: '', qty: 'in' }
+      ] },
+
+    { id: 19, name: 'Ostara', lat: 47.408141, lng: -122.5109633,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '13632 SW 220th St · Deb Kapteyn',
+      hours: '7a–9p daily',
+      photo: 'linear-gradient(135deg, #D97B3C 0%, #8B2D3F 60%, #E8D7A8 100%)',
+      inventory: [
+        { item: 'Bouquets', price: '', qty: 'in' },
+        { item: 'Plant starts', price: '', qty: 'in' }
+      ] },
+
+    { id: 20, name: 'Pacific Crest Farm', lat: 47.3907356, lng: -122.4250601,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '23720 Dockton Rd SW · Jen Keller · hosts Fernhorn Bakery, Vashon Honey Co., Kareli Farm',
+      hours: 'Mar–Nov · 7 days · dawn–dusk', website: 'pacificcrest.org/the-farm', instagram: '@pacificcrestfarm',
+      photo: 'linear-gradient(135deg, #6C8159 0%, #3E5232 60%, #D97B3C 100%)',
+      inventory: [
+        { item: 'Salad mix', price: '', qty: 'in' },
+        { item: 'Radishes', price: '', qty: 'in' },
+        { item: 'Summer squash', price: '', qty: 'in' },
+        { item: 'Fernhorn Bakery', price: '', qty: 'W–F hosted' },
+        { item: 'Kareli Farm lilacs', price: '', qty: 'hosted' }
+      ] },
+
+    { id: 21, name: 'Peach Tree Hill', lat: 47.4083115, lng: -122.5007438,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '12908 SW 220th St · David Husch · stone-fruit orchard',
+      hours: 'Open seasonally',
+      photo: 'linear-gradient(135deg, #D97B3C 0%, #8B2D3F 60%, #6C8159 100%)',
+      inventory: [
+        { item: 'Cherries', price: '', qty: 'in season' },
+        { item: 'Apples, peaches, pears, plums', price: '', qty: 'seasonal' }
+      ] },
+
+    { id: 22, name: 'Peak Moon Nursery', lat: 47.3453265, lng: -122.5052485,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated May 29', vigaBucks: true,
+      blurb: '300ft south of 28815 Vashon Hwy SW (west side of highway)',
+      hours: '8:30a–6p · 7 days', instagram: '@peak_moon_nursery',
+      photo: 'linear-gradient(135deg, #6C8159 0%, #E8D7A8 60%, #D97B3C 100%)',
+      inventory: [
+        { item: 'Tomato starts (50+ varieties)', price: '', qty: 'in' },
+        { item: 'Peppers, cukes, squash', price: '', qty: 'in' },
+        { item: 'Basil, eggplant, lettuce', price: '', qty: 'in' },
+        { item: 'Flowers & more', price: '', qty: 'in' }
+      ] },
+
+    { id: 23, name: 'Plum Forest Farm', lat: 47.4252202, lng: -122.4692345,
+      category: 'yearround', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '20020 107th Ave SW · Rob Peterson & Joanne Jewell · WSDA + Real Organic Certified',
+      hours: 'Daily · main stocks Tue & Fri · restocks most days', website: 'plumforestfarm.com', instagram: '@plumforestfarm',
+      photo: 'linear-gradient(135deg, #3E5232 0%, #8B2D3F 60%, #E8D7A8 100%)',
+      inventory: [
+        { item: 'Sweet pea flowers', price: '', qty: 'in' },
+        { item: 'Sugar snap peas & garlic scapes', price: '', qty: 'in' },
+        { item: 'Gourmet salad greens & microgreens', price: '', qty: 'in' },
+        { item: 'Raspberries', price: '', qty: 'in' },
+        { item: 'Jams, hot sauces, pickled jalapeños', price: '', qty: 'in' }
+      ] },
+
+    { id: 24, name: 'Provo Farm', lat: 47.4233006, lng: -122.4455271,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '20171 87th Ave SW · Nick Provo',
+      hours: 'Seasonal',
+      photo: 'linear-gradient(135deg, #D97B3C 0%, #E8D7A8 100%)',
+      inventory: [
+        { item: 'Eggs', price: '', qty: 'in' },
+        { item: 'Strawberries', price: '', qty: 'in' },
+        { item: 'Cucumbers', price: '', qty: 'in' },
+        { item: 'Snap peas', price: '', qty: 'in' }
+      ] },
+
+    { id: 25, name: 'SeedBees Farm', lat: 47.4606313, lng: -122.5010172,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Seasonal stand', vigaBucks: false,
+      blurb: '16245 Westside Hwy SW · Meghan Tuey',
+      hours: 'Sun-up to sun-down',
+      photo: 'linear-gradient(135deg, #E8D7A8 0%, #6C8159 100%)',
+      inventory: [
+        { item: 'Seasonal produce', price: '', qty: 'in' },
+        { item: 'Eggs', price: '', qty: 'in' },
+        { item: 'Handmade goods', price: '', qty: 'in' }
+      ] },
+
+    { id: 26, name: 'Stella Maris Farm', lat: 47.393747, lng: -122.472676,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: 'Colin & Rebecca Mederios · pasture-raised meat & dairy',
+      hours: 'Daily during daylight',
+      photo: 'linear-gradient(135deg, #8B2D3F 0%, #6C8159 60%, #E8D7A8 100%)',
+      inventory: [
+        { item: 'Goat cheese', price: '', qty: 'in' },
+        { item: 'Pork sausages & cuts', price: '', qty: 'in' },
+        { item: 'Ground beef & cuts', price: '', qty: 'in' },
+        { item: 'Quince marmalade', price: '', qty: 'in' }
+      ] },
+
+    { id: 27, name: 'Sun Island Farm', lat: 47.3822699, lng: -122.4236487,
+      category: 'seasonal', status: 'empty', stockedAt: 'Currently closed', vigaBucks: true,
+      blurb: '7206 SW 248th St · Joe & Celina Yarkin',
+      hours: 'Currently closed', website: 'sunislandfarm.com',
+      photo: 'linear-gradient(135deg, #9E9E9E 0%, #6C8159 100%)',
+      inventory: [] },
+
+    { id: 28, name: 'Tian Tian Farm', lat: 47.3882181, lng: -122.502727,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '24026 Wax Orchard Rd · Elizabeth Whitman & Steven Hsieh · Asian vegetables',
+      hours: 'Daily 10a–6p · stocks Tue & Sat', website: 'tiantian.farm', instagram: '@tiantian.farm',
+      photo: 'linear-gradient(135deg, #6C8159 0%, #D97B3C 60%, #E8D7A8 100%)',
+      inventory: [
+        { item: 'Komatsuna', price: '', qty: 'in' },
+        { item: 'Bok choy', price: '', qty: 'in' },
+        { item: 'Baby bok choy', price: '', qty: 'in' }
+      ] },
+
+    { id: 29, name: 'Twisting Tree Farm', lat: 47.4272845, lng: -122.5005933,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '12919 SW Cemetery Rd · Milo Nackos',
+      hours: 'Weekends',
+      photo: 'linear-gradient(135deg, #E8D7A8 0%, #3E5232 100%)',
+      inventory: [
+        { item: 'Zucchini & zapallito squash', price: '', qty: 'in' },
+        { item: 'Eggs', price: '', qty: 'in' },
+        { item: 'Peas', price: '', qty: 'in' },
+        { item: 'Beets', price: '', qty: 'in' },
+        { item: 'Flowers (occasionally)', price: '', qty: 'sometimes' }
+      ] },
+
+    { id: 30, name: 'Useful Bear Farm', lat: 47.4830376, lng: -122.468116,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '13705 Vashon Hwy SW · Debra Gussin',
+      hours: 'Seasonal',
+      photo: 'linear-gradient(135deg, #D97B3C 0%, #6C8159 60%, #8B2D3F 100%)',
+      inventory: [
+        { item: 'Flowers', price: '', qty: 'in' },
+        { item: 'Jam, jelly, syrups', price: '', qty: 'in' },
+        { item: 'Plant starts', price: '', qty: 'in' },
+        { item: 'Greens & berries', price: '', qty: 'in' },
+        { item: 'Garlic scapes, beets, peas', price: '', qty: 'in' }
+      ] },
+
+    { id: 31, name: 'Vashon Garlic', lat: 47.366289, lng: -122.457411,
+      category: 'seasonal', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: false,
+      blurb: '9603 264th St SW · Robin Mallory',
+      hours: 'Seasonal', instagram: '@vashongarlic',
+      photo: 'linear-gradient(135deg, #8B2D3F 0%, #E8D7A8 60%, #D97B3C 100%)',
+      inventory: [{ item: 'Fresh cut flowers', price: '', qty: 'in' }] },
+
+    { id: 32, name: 'Venison Valley Farm & Creamery', lat: 47.431548, lng: -122.457137,
+      category: 'yearround', status: 'stocked', stockedAt: 'Updated Jul 9', vigaBucks: true,
+      blurb: '9617 SW 192nd St · Kelsey & Ben Killian · pastured dairy · hosts Gracie\'s Greens',
+      hours: 'Dawn–dusk · year-round · stocks daily', website: 'venisonvalleyfarm.com', instagram: '@venisonvalley',
+      photo: 'linear-gradient(135deg, #E8D7A8 0%, #3E5232 60%, #6C8159 100%)',
+      inventory: [
+        { item: 'Whole milk (pastured cows)', price: '', qty: 'in' },
+        { item: 'Yogurt & cultured butter', price: '', qty: 'in' },
+        { item: 'Fresh & aged cheese', price: '', qty: 'in' },
+        { item: 'Salad & microgreens', price: '', qty: 'in' },
+        { item: 'Zucchini, cukes, snap peas', price: '', qty: 'in' },
+        { item: 'Mango lassis', price: '', qty: 'in' }
+      ] },
+
+    { id: 33, name: 'Lavender Hill Farm', lat: 47.3907359, lng: -122.46863,
+      category: 'flower', status: 'empty', stockedAt: 'Opens Jun 18', vigaBucks: false,
+      blurb: '10425 SW 238th St · Cathy · seasonal lavender only',
+      hours: 'Jun 18–Jul 23 · stocks daily', website: 'lavenderhillvashon.com',
+      photo: 'linear-gradient(135deg, #E91E63 0%, #8B2D3F 100%)',
+      inventory: [
+        { item: 'Lavender bunches', price: '', qty: 'Opens Jun 18' },
+        { item: 'Lavender sachets', price: '', qty: 'Opens Jun 18' }
+      ] },
+
+    { id: 34, name: 'Sweet Alyssum Farm', lat: 47.445542, lng: -122.453731,
+      category: 'flower', status: 'stocked', stockedAt: 'Updated Apr 18', vigaBucks: false,
+      blurb: '17628 94th Ave SW · Alyssa · you-pick + grab-and-go bouquets',
+      hours: 'You-pick daily · bouquets Thu–Sun', website: 'sweetalyssumfarm.com', instagram: '@sweet.alyssum.farm',
+      photo: 'linear-gradient(135deg, #E91E63 0%, #D97B3C 100%)',
+      inventory: [
+        { item: 'Spring flower bouquets', price: '', qty: 'in' },
+        { item: 'You-pick flowers', price: '', qty: 'late June+' }
+      ] }
+  ];
+
+  const landmarks = [
+    { id: 'troll', name: 'Vashon Bike Troll', lat: 47.4720, lng: -122.4630, blurb: 'Iconic bike-in-tree sculpture.', icon: 'T' },
+    { id: 'lighthouse', name: 'Point Robinson Lighthouse', lat: 47.3883, lng: -122.3750, blurb: 'Historic lighthouse, beach access, seal pups in summer.', icon: 'L' },
+    { id: 'kvi', name: 'KVI Beach', lat: 47.4072, lng: -122.4383, blurb: 'Swim-friendly cobble beach with driftwood forts.', icon: 'B' },
+    { id: 'dockton', name: 'Dockton Park', lat: 47.3783, lng: -122.4533, blurb: 'Forested trails and Quartermaster Harbor views.', icon: 'P' }
+  ];
+
+  // Real stock updates pulled from VIGA farmstand data
+  const feed = [
+    { time: '15 min', farm: 'Forest Garden Farm', msg: 'Fresh lettuce mix, raspberries, goumi berries, and garlic scapes just restocked. Fernhorn Bakery arrives at 11.', status: 'stocked' },
+    { time: '1 hr', farm: 'Aeggy\'s', msg: 'Eggs are in! Stocked Tue & Sat at 11am. Also: raspberries, salad greens, pickled jalapeños.', status: 'stocked' },
+    { time: '2 hr', farm: 'Fruits Des Vignes', msg: 'Kiosk fully stocked: spring mix, kale, orchard honey, eggs, raspberries. Living basil back in!', status: 'stocked' },
+    { time: '3 hr', farm: 'Venison Valley Creamery', msg: 'Milk, yogurt, butter, chevre-style cheese all restocked. Mango lassis back.', status: 'stocked' },
+    { time: '5 hr', farm: 'Plum Forest Farm', msg: 'Sugar snap peas, garlic scapes, gourmet salad greens — main stock day is today.', status: 'stocked' },
+    { time: 'yesterday', farm: 'Peach Tree Hill', msg: 'Cherries in! Running low already — come early this weekend.', status: 'low' },
+    { time: 'yesterday', farm: 'Pacific Crest Farm', msg: 'Salad mix, radishes, summer squash. Fernhorn Bakery hosted W–F.', status: 'stocked' }
+  ];
+
+  const followed = new Set();
+  const route = [];
+  let activeCategory = 'all';
+
+  // --- MAP ---
+  const map = L.map('map', { zoomControl: true }).setView([47.4300, -122.4650], 12);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors · farm data © VIGA',
+    maxZoom: 18
+  }).addTo(map);
+
+  const farmMarkers = {};
+  const landmarkMarkers = {};
+
+  function makePinIcon(farm) {
+    const letter = farm.name.replace(/^(The |A )/,'').charAt(0);
+    return L.divIcon({
+      className: '',
+      html: '<div class="farm-pin pin-' + farm.category + '">' + letter + '<span class="stock-dot dot-' + farm.status + '"></span></div>',
+      iconSize: [34, 34], iconAnchor: [17, 17]
+    });
+  }
+
+  function makeLandmarkIcon(lm) {
+    return L.divIcon({
+      className: '',
+      html: '<div class="farm-pin" style="background:#7BA3B8; width:26px; height:26px; font-size:10px;">' + lm.icon + '</div>',
+      iconSize: [26, 26], iconAnchor: [13, 13]
+    });
+  }
+
+  function renderPins() {
+    const stockedOnly = document.getElementById('filter-stocked').checked;
+    const vigaOnly = document.getElementById('filter-viga').checked;
+    farms.forEach(f => {
+      if (farmMarkers[f.id]) { farmMarkers[f.id].remove(); delete farmMarkers[f.id]; }
+      const catMatch = activeCategory === 'all' || f.category === activeCategory;
+      const show = catMatch && (!stockedOnly || f.status === 'stocked') && (!vigaOnly || f.vigaBucks);
+      if (show) {
+        farmMarkers[f.id] = L.marker([f.lat, f.lng], { icon: makePinIcon(f) })
+          .addTo(map).on('click', () => showFarm(f))
+          .bindTooltip(f.name, { direction: 'top', offset: [0, -16] });
+      }
+    });
+    landmarks.forEach(l => {
+      if (!landmarkMarkers[l.id]) {
+        landmarkMarkers[l.id] = L.marker([l.lat, l.lng], { icon: makeLandmarkIcon(l) })
+          .addTo(map).bindTooltip(l.name, { direction: 'top', offset: [0, -12] });
+      }
+    });
+  }
+
+  // --- DETAIL PANEL ---
+  const catLabels = {
+    seasonal: 'Seasonal farm stand',
+    yearround: 'Year-round',
+    flower: 'Flowers only',
+    market: 'Farmers market',
+    appointment: 'By appointment'
+  };
+
+  function showFarm(f) {
+    const panel = document.getElementById('detail-panel');
+    const isFollowed = followed.has(f.id);
+    const inRoute = route.some(r => r.id === f.id);
+    const statusLabel = { stocked: 'Fresh stock', low: 'Running low', empty: 'Empty / closed' }[f.status];
+    const statusDot = 'dot-' + f.status;
+    const contactBits = [];
+    if (f.website) contactBits.push('<a href="https://' + f.website.replace(/^https?:\/\//,'') + '" target="_blank" class="hover:text-moss underline">' + f.website + '</a>');
+    if (f.instagram) contactBits.push('IG: ' + f.instagram);
+
+    panel.innerHTML = `
+      <div class="fade-in">
+        <div class="farm-photo h-52" style="background: ${f.photo};">
+          <div class="absolute top-3 left-3 z-10">
+            <span class="cat-pill cat-${f.category}">${catLabels[f.category]}</span>
+          </div>
+          <div class="absolute bottom-0 left-0 right-0 p-4 z-10 flex items-end justify-between">
+            <span class="inline-flex items-center gap-2 bg-white/95 text-moss text-[10px] font-bold uppercase tracking-widest px-2 py-1 rounded">
+              <span class="w-2 h-2 rounded-full" style="background:${f.status==='stocked'?'#4CAF50':f.status==='low'?'#FF9800':'#9E9E9E'};"></span>
+              ${statusLabel}
+            </span>
+          </div>
+        </div>
+        <div class="p-5">
+          <div class="flex items-start justify-between gap-3 mb-1">
+            <h3 class="font-display text-2xl font-black text-moss leading-tight">${f.name}</h3>
+            ${f.vigaBucks ? '<span class="bg-carrot text-white text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded whitespace-nowrap">VIGA Bucks</span>' : ''}
+          </div>
+          <p class="text-sm text-gray-600 mb-3">${f.blurb}</p>
+          <div class="grid grid-cols-2 gap-3 text-xs mb-5 bg-cream rounded-lg p-3">
+            <div>
+              <div class="text-mossLight font-semibold uppercase tracking-wider text-[10px] mb-0.5">Last update</div>
+              <div class="text-moss font-semibold">${f.stockedAt}</div>
+            </div>
+            <div>
+              <div class="text-mossLight font-semibold uppercase tracking-wider text-[10px] mb-0.5">Hours</div>
+              <div class="text-moss font-semibold">${f.hours}</div>
+            </div>
+          </div>
+          ${contactBits.length ? '<div class="text-xs text-gray-500 mb-4">' + contactBits.join(' · ') + '</div>' : ''}
+          <div class="mb-5">
+            <div class="text-[10px] uppercase tracking-widest font-semibold text-mossLight mb-2">On the stand now</div>
+            ${f.inventory.length ?
+              '<ul class="space-y-2">' + f.inventory.map(i => `
+                <li class="flex items-center justify-between border-b border-moss/10 pb-2 text-sm gap-3">
+                  <span class="font-medium text-gray-800">${i.item}</span>
+                  <span class="text-xs text-gray-500 text-right whitespace-nowrap">${i.price ? '<span class="font-semibold text-moss">'+i.price+'</span> · ' : ''}${i.qty}</span>
+                </li>`).join('') + '</ul>'
+              : '<div class="text-sm text-gray-400 italic bg-cream rounded-lg p-3 text-center">Nothing set out right now. Follow for an alert when they restock.</div>'
+            }
+          </div>
+          <div class="flex gap-2">
+            <button onclick="toggleFollow(${f.id})" class="flex-1 text-sm font-semibold px-3 py-2.5 rounded-lg transition ${isFollowed ? 'bg-moss text-white' : 'bg-white border border-moss/30 text-moss hover:bg-moss/5'}">
+              ${isFollowed ? '✓ Following' : '+ Follow'}
+            </button>
+            <button onclick="toggleRoute(${f.id}, 'farm')" class="flex-1 text-sm font-semibold px-3 py-2.5 rounded-lg transition ${inRoute ? 'bg-carrot text-white' : 'bg-white border border-carrot/30 text-carrot hover:bg-carrot/5'}">
+              ${inRoute ? '✓ In route' : '+ Add to route'}
+            </button>
+          </div>
+          <button class="w-full mt-2 text-xs text-gray-500 hover:text-moss py-2">Get driving directions →</button>
+        </div>
+      </div>
+    `;
+    map.flyTo([f.lat, f.lng], 14, { duration: 0.7 });
+  }
+
+  // --- ACTIONS ---
+  function toggleFollow(id) {
+    const f = farms.find(x => x.id === id);
+    if (followed.has(id)) { followed.delete(id); toast('Unfollowed ' + f.name); }
+    else { followed.add(id); toast('Following ' + f.name + ' — you\'ll get stock alerts'); }
+    document.getElementById('follow-count').textContent = followed.size;
+    showFarm(f); renderFollowing();
+  }
+
+  function toggleRoute(id, kind) {
+    const idx = route.findIndex(r => r.id === id);
+    if (idx >= 0) { route.splice(idx, 1); toast('Removed from route'); }
+    else {
+      const item = kind === 'farm' ? farms.find(x => x.id === id) : landmarks.find(x => x.id === id);
+      route.push({ id, name: item.name, kind, blurb: item.blurb });
+      toast('Added ' + item.name + ' to route');
+    }
+    if (kind === 'farm') { const f = farms.find(x => x.id === id); if (f) showFarm(f); }
+    renderRoute();
+  }
+
+  // --- RENDERERS ---
+  function renderFeed() {
+    document.getElementById('feed-list').innerHTML = feed.map(f => {
+      const dot = f.status === 'low' ? 'bg-carrot' : 'bg-green-500';
+      return `
+        <div class="bg-white rounded-xl border border-moss/10 p-4 shadow-sm hover:shadow-md transition fade-in">
+          <div class="flex items-center gap-2 mb-2">
+            <span class="w-2 h-2 rounded-full ${dot}"></span>
+            <span class="font-display font-bold text-moss text-base">${f.farm}</span>
+            <span class="text-xs text-gray-400 ml-auto">${f.time} ago</span>
+          </div>
+          <p class="text-sm text-gray-700 leading-relaxed">${f.msg}</p>
+        </div>`;
+    }).join('');
+  }
+
+  function renderRoute() {
+    const opts = document.getElementById('route-options');
+    const farmHtml = farms.filter(f => f.status !== 'empty').map(f => {
+      const inR = route.some(r => r.id === f.id);
+      return `
+        <button onclick="toggleRoute(${f.id}, 'farm')" class="w-full text-left bg-white border ${inR ? 'border-carrot' : 'border-moss/10'} rounded-lg px-3 py-2.5 flex items-center justify-between hover:border-moss/40 transition mb-2">
+          <div class="min-w-0 pr-2">
+            <div class="text-sm font-semibold text-moss truncate">${f.name}</div>
+            <div class="text-xs text-gray-500 truncate">${catLabels[f.category]} · ${f.stockedAt}</div>
+          </div>
+          <span class="text-xs font-bold whitespace-nowrap ${inR ? 'text-carrot' : 'text-gray-400'}">${inR ? '− REMOVE' : '+ ADD'}</span>
+        </button>`;
+    }).join('');
+    const lmHtml = landmarks.map(l => {
+      const inR = route.some(r => r.id === l.id);
+      return `
+        <button onclick="toggleRoute('${l.id}', 'landmark')" class="w-full text-left bg-white border ${inR ? 'border-carrot' : 'border-moss/10'} rounded-lg px-3 py-2.5 flex items-center justify-between hover:border-moss/40 transition mb-2">
+          <div class="min-w-0 pr-2">
+            <div class="text-sm font-semibold text-moss truncate">${l.name}</div>
+            <div class="text-xs text-gray-500 truncate">Landmark · ${l.blurb}</div>
+          </div>
+          <span class="text-xs font-bold whitespace-nowrap ${inR ? 'text-carrot' : 'text-gray-400'}">${inR ? '− REMOVE' : '+ ADD'}</span>
+        </button>`;
+    }).join('');
+    opts.innerHTML = `
+      <div class="text-[10px] uppercase tracking-widest text-mossLight font-semibold mb-2">Farmstands</div>
+      ${farmHtml}
+      <div class="text-[10px] uppercase tracking-widest text-mossLight font-semibold mb-2 mt-5">Island landmarks</div>
+      ${lmHtml}
+    `;
+    const list = document.getElementById('route-list');
+    if (route.length === 0) {
+      list.innerHTML = '<li class="text-sm text-gray-400 italic text-center py-6">Pick a farm or landmark to start your day.</li>';
+    } else {
+      list.innerHTML = route.map((r, i) => `
+        <li class="flex items-center gap-3 fade-in">
+          <span class="w-8 h-8 rounded-full text-white flex items-center justify-center text-xs font-black flex-shrink-0" style="background:${r.kind === 'farm' ? '#3E5232' : '#7BA3B8'};">${i+1}</span>
+          <div class="flex-1 min-w-0">
+            <div class="font-semibold text-moss truncate">${r.name}</div>
+            <div class="text-xs text-gray-500">${r.kind === 'farm' ? 'Farmstand' : 'Landmark'}</div>
+          </div>
+          <button onclick="toggleRoute('${r.id}', '${r.kind}')" class="text-gray-400 hover:text-berry text-xl leading-none">×</button>
+        </li>
+      `).join('');
+    }
+    document.getElementById('route-stops').textContent = route.length + (route.length === 1 ? ' stop' : ' stops');
+    document.getElementById('route-time').textContent = (route.length * 22) + ' min';
+  }
+
+  function renderFollowing() {
+    const list = document.getElementById('following-list');
+    if (followed.size === 0) {
+      list.innerHTML = '<div class="col-span-full text-sm text-gray-500 italic bg-white rounded-xl border border-moss/10 p-8 text-center">Not following any farms yet.<br>Tap "Follow" on a farm detail to get push alerts.</div>';
+      return;
+    }
+    list.innerHTML = [...followed].map(id => {
+      const f = farms.find(x => x.id === id);
+      return `
+        <div class="bg-white rounded-xl border border-moss/10 overflow-hidden fade-in">
+          <div class="farm-photo h-24" style="background: ${f.photo};"></div>
+          <div class="p-4">
+            <div class="flex items-center justify-between mb-1">
+              <div class="font-display font-black text-moss">${f.name}</div>
+              <button onclick="toggleFollow(${f.id})" class="text-xs text-gray-400 hover:text-berry">Unfollow</button>
+            </div>
+            <div class="text-xs text-gray-500 mb-3">Last update: ${f.stockedAt}</div>
+            <div class="flex gap-2 flex-wrap text-[10px] font-semibold uppercase tracking-wider">
+              <span class="bg-moss/10 text-moss rounded px-2 py-1">Push alerts on</span>
+              ${f.vigaBucks ? '<span class="bg-carrot/10 text-carrot rounded px-2 py-1">VIGA Bucks</span>' : ''}
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  function toast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.remove('hidden');
+    clearTimeout(window._toastTimer);
+    window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2200);
+  }
+
+  // --- TABS ---
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.tab;
+      document.querySelectorAll('.tab').forEach(t => {
+        t.classList.remove('border-carrot', 'text-moss');
+        t.classList.add('border-transparent', 'text-gray-500');
+      });
+      tab.classList.remove('border-transparent', 'text-gray-500');
+      tab.classList.add('border-carrot', 'text-moss');
+      document.querySelectorAll('[data-pane]').forEach(p => p.classList.add('hidden'));
+      document.querySelector('[data-pane="' + target + '"]').classList.remove('hidden');
+      if (target === 'map') setTimeout(() => map.invalidateSize(), 80);
+    });
+  });
+
+  // --- CATEGORY FILTERS ---
+  document.querySelectorAll('.cat-filter').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeCategory = btn.dataset.cat;
+      document.querySelectorAll('.cat-filter').forEach(b => {
+        b.classList.remove('bg-moss', 'text-white');
+        b.classList.add('text-gray-600');
+      });
+      btn.classList.add('bg-moss', 'text-white');
+      btn.classList.remove('text-gray-600');
+      renderPins();
+    });
+  });
+
+  document.getElementById('filter-stocked').addEventListener('change', renderPins);
+  document.getElementById('filter-viga').addEventListener('change', renderPins);
+
+  // --- INIT ---
+  renderPins(); renderFeed(); renderRoute(); renderFollowing();
+
+  window.toggleFollow = toggleFollow;
+  window.toggleRoute = toggleRoute;
+</script>
+
+</body>
+</html>
