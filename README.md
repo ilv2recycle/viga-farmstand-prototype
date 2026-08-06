@@ -1,6 +1,6 @@
 # VIGA Farmstand Map — Interactive Prototype
 
-A concept prototype for the Vashon Island Growers Association (VIGA), prepared by Monique Mason.
+A concept prototype for the Vashon Island Growers Association (VIGA), prepared by Monique Mascio.
 
 **Live demo:** https://ilv2recycle.github.io/viga-farmstand-prototype/
 
